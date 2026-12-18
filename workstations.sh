@@ -7,7 +7,7 @@ log() { printf '[workstations] %s\n' "$*"; }
 die() { printf '[workstations] ERROR: %s\n' "$*" >&2; exit 1; }
 [[ ${EUID:-$(id -u)} -eq 0 ]] || die 'Run as root (the wrapper can invoke sudo).'
 
-REPO_URL="${REPO_URL:-https://github.com/codexchangee/rhel10-exam-env-setup-all.git}"
+REPO_URL="${REPO_URL:-https://github.com/kartik23411/rhel10-exam-env-setup-all.git}"
 BRANCH="${BRANCH:-main}"
 SERVERA_HOST="${SERVERA_HOST:-servera}"
 SERVERB_HOST="${SERVERB_HOST:-serverb}"
