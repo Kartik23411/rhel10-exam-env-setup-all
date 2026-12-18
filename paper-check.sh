@@ -8,7 +8,7 @@ set -Eeuo pipefail
 #######################################
 # Configuration
 #######################################
-CHECK_URL="${CHECK_URL:-https://raw.githubusercontent.com/codexchangee/rhel10-exam-env-setup-all/refs/heads/main/check.sh}"
+CHECK_URL="${CHECK_URL:-https://raw.githubusercontent.com/kartik23411/rhel10-exam-env-setup-all/refs/heads/main/check.sh}"
 INSTALL_PATH="${INSTALL_PATH:-/usr/bin/paper-check}"
 
 #######################################
