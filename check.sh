@@ -416,8 +416,8 @@ fi
 
 printf '\n%s%sChecking node2 tasks%s\n' "$BLUE" "$BOLD" "$RESET"
 
-# Task 16 — successful SSH authentication with the task-specified root password.
-run_remote_check Q16 12 'Node2 root account accepts the required atenorth password' "$NODE2" "$NODE2_ROOT_PASS" '
+# Task 16 — Verify the required root password.
+run_remote_check Q16 12 'Node2 root account accepts the required atenorth password' "$NODE2" "atenorth" '
 set -u
 [[ "$(id -u)" == 0 ]]
 '
@@ -595,5 +595,6 @@ else
 fi
 printf '\nTask 06 is intentionally excluded. Scoring uses the original checker mark allocation, mapped to the correct HTML task numbers.\n'
 printf 'Password note: SSH confirms the node root password. The checker can confirm ordinary accounts have a password set, but cannot validate their required cleartext password value.\n'
+printf "\n\033[1;33mNOTE: If only Questions 10, 12, and 15 have failed, consider yourself to have achieved almost full marks. Questions 10 and 12 have some unresolved doubts that will be clarified with Sir. Question 15 is marked as failed because the logger package is unavailable in the current practice environment. As confirmed by Sir, the logger package will be available for installation in the actual exam.\033[0m\n"
 
 (( TOTAL_EARNED >= PASS_MARKS ))
