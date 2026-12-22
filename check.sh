@@ -162,10 +162,22 @@ case "$sarah_shell" in */nologin|*/false) ;; *) exit 1 ;; esac
 # Task 07 — exact cron schedule and command for each user.
 run_remote_check Q07 13 'Natasha daily 14:23 cron and Harry every-three-minute logger cron' "$NODE1" "$NODE1_ROOT_PASS" '
 set -u
-n=$(crontab -u natasha -l 2>/dev/null) || exit 1
-h=$(crontab -u harry -l 2>/dev/null) || exit 1
-printf "%s\n" "$n" | grep -Eq "^[[:space:]]*23[[:space:]]+14[[:space:]]+\\*[[:space:]]+\\*[[:space:]]+\\*[[:space:]]+/bin/echo[[:space:]]+hello([[:space:]]|$)" || exit 1
-printf "%s\n" "$h" | grep -Eq "^[[:space:]]*\\*/3[[:space:]]+\\*[[:space:]]+\\*[[:space:]]+\\*[[:space:]]+\\*[[:space:]]+/usr/bin/logger([[:space:]]|$).*EX200[[:space:]]+in[[:space:]]+progress" || exit 1
+failed=()
+
+if (
+  n=$(crontab -u natasha -l 2>/dev/null) || exit 1
+  printf "%s\n" "$n" | grep -Eq "^[[:space:]]*23[[:space:]]+14[[:space:]]+\\*[[:space:]]+\\*[[:space:]]+\\*[[:space:]]+/bin/echo[[:space:]]+hello([[:space:]]|$)" || exit 1
+); then :; else failed+=("Q07(a)"); fi
+
+if (
+  h=$(crontab -u harry -l 2>/dev/null) || exit 1
+  printf "%s\n" "$h" | grep -Eq "^[[:space:]]*\\*/3[[:space:]]+\\*[[:space:]]+\\*[[:space:]]+\\*[[:space:]]+\\*[[:space:]]+/usr/bin/logger([[:space:]]|$).*EX200[[:space:]]+in[[:space:]]+progress" || exit 1
+); then :; else failed+=("Q07(b)"); fi
+
+if (( ${#failed[@]} > 0 )); then
+  printf "Incorrect sub-question(s): %s\n" "${failed[*]}"
+  exit 1
+fi
 '
 
 # Task 08 — compressed tar.bz2 archive of /etc under /home.
@@ -269,83 +281,137 @@ status=$(passwd -S barry 2>/dev/null | awk '\''{print $2}'\'')
 [[ "$status" == P || "$status" == PS ]] || exit 1
 '
 
-# Task 14 — all five sub-items; checks run state/output rather than grepping only script text.
+# Task 14 — all five sub-items; report only the incorrect sub-items.
 run_remote_check Q14 12 'newsearch, alex umask, elite sudo, password ageing and aslan ex200 login' "$NODE1" "$NODE1_ROOT_PASS" '
 set -u
+failed=()
+
 # (a) Validate the executable script and compare its saved result with the requested find criteria.
-[[ -x /usr/local/bin/newsearch && -f /root/myoutput ]] || exit 1
-bash -n /usr/local/bin/newsearch || exit 1
-grep -Fq "/usr" /usr/local/bin/newsearch || exit 1
-grep -Fq "/root/myoutput" /usr/local/bin/newsearch || exit 1
-diff -q <(find /usr -type f -size +30k -size -50k -perm -4000 -print 2>/dev/null | LC_ALL=C sort) <(LC_ALL=C sort /root/myoutput) >/dev/null || exit 1
+if (
+  [[ -x /usr/local/bin/newsearch && -f /root/myoutput ]] || exit 1
+  bash -n /usr/local/bin/newsearch || exit 1
+  grep -Fq "/usr" /usr/local/bin/newsearch || exit 1
+  grep -Fq "/root/myoutput" /usr/local/bin/newsearch || exit 1
+  diff -q <(find /usr -type f -size +30k -size -50k -perm -4000 -print 2>/dev/null | LC_ALL=C sort) <(LC_ALL=C sort /root/myoutput) >/dev/null || exit 1
+); then :; else failed+=("Q14(a)"); fi
 
 # (b) 0222 yields 444 for regular files and 555 for directories created with standard modes.
-getent passwd alex >/dev/null || exit 1
-alex_umask=$(runuser -l alex -c "umask" 2>/dev/null | tail -n 1 | tr -d "[:space:]")
-[[ "$alex_umask" == 0222 ]] || exit 1
+if (
+  getent passwd alex >/dev/null || exit 1
+  alex_umask=$(runuser -l alex -c "umask" 2>/dev/null | tail -n 1 | tr -d "[:space:]")
+  [[ "$alex_umask" == 0222 ]] || exit 1
+); then :; else failed+=("Q14(b)"); fi
 
-# (c) A syntactically valid sudoers rule for the elite group with NOPASSWD: ALL.
-getent group elite >/dev/null || exit 1
-command -v visudo >/dev/null 2>&1 || exit 1
-visudo -c -q >/dev/null 2>&1 || exit 1
-grep -RhsE "^[[:space:]]*%elite[[:space:]]+ALL[[:space:]]*=[[:space:]]*\\(ALL(:ALL)?\\)[[:space:]]+NOPASSWD:[[:space:]]+ALL([[:space:]]*(#.*)?)?$" /etc/sudoers /etc/sudoers.d 2>/dev/null | grep -q . || exit 1
+# (c) Test passwordless administrative access for elite.
+if (
+    getent group elite >/dev/null || exit 1
+    command -v visudo >/dev/null 2>&1 || exit 1
+    command -v useradd >/dev/null 2>&1 || exit 1
+    command -v userdel >/dev/null 2>&1 || exit 1
+    command -v sudo >/dev/null 2>&1 || exit 1
+    visudo -c -q >/dev/null 2>&1 || exit 1
+    test_user="q14test$$"
+    getent passwd "$test_user" >/dev/null && exit 1
+    useradd -M -s /bin/bash -G elite "$test_user" || exit 1
+    trap "userdel -f $test_user >/dev/null 2>&1" EXIT
+    id -nG "$test_user" | tr " " "\n" | grep -qx elite || exit 1
+    test_output=$(runuser -u "$test_user" -- sudo -n /usr/bin/id -u 2>/dev/null) || exit 1
+    [[ "$test_output" == "0" ]] || exit 1
+
+); then :; else failed+=("Q14(c)"); fi
 
 # (d) Default maximum password age for newly created users.
-awk '\''$1 == "PASS_MAX_DAYS" && $2 == 20 {ok=1} END {exit !ok}'\'' /etc/login.defs || exit 1
+if (
+  awk '\''$1 == "PASS_MAX_DAYS" && $2 == 20 {ok=1} END {exit !ok}'\'' /etc/login.defs || exit 1
+); then :; else failed+=("Q14(d)"); fi
 
-# (e) ex200 must be executable, callable by aslan, and invoked during aslan login.
-getent passwd aslan >/dev/null || exit 1
-ex200_path=$(command -v ex200 2>/dev/null) || exit 1
-[[ -x "$ex200_path" ]] || exit 1
-ex200_output=$(runuser -u aslan -- "$ex200_path" 2>&1) || exit 1
-[[ -n "$ex200_output" ]] || exit 1
-aslan_home=$(getent passwd aslan | cut -d: -f6)
-grep -RqsE "(^|[;&[:space:]])ex200([;&[:space:]]|$)" "$aslan_home/.bash_profile" "$aslan_home/.bashrc" /etc/profile /etc/profile.d 2>/dev/null || exit 1
-login_output=$(runuser -l aslan -c "true" 2>&1) || exit 1
-[[ -n "$login_output" ]] || exit 1
+
+# (e) ex200 must be executable, callable by aslan,
+# and its output must appear during aslan login.
+
+if (
+    getent passwd aslan >/dev/null || exit 1
+
+    ex200_path=$(command -v ex200 2>/dev/null) || exit 1
+    [[ -x "$ex200_path" ]] || exit 1
+
+    # Run ex200 directly as aslan and capture its expected output.
+    ex200_output=$(runuser -u aslan -- "$ex200_path" 2>&1) || exit 1
+    [[ -n "$ex200_output" ]] || exit 1
+
+    # Simulate an aslan login and capture startup output.
+    login_output=$(runuser -l aslan -c "true" 2>&1) || exit 1
+    [[ -n "$login_output" ]] || exit 1
+
+    # Verify that the actual ex200 output appears during login.
+    [[ "$login_output" == *"$ex200_output"* ]] || exit 1
+
+); then :; else failed+=("Q14(e)"); fi
+
+
+if (( ${#failed[@]} > 0 )); then
+  printf "Incorrect sub-question(s): %s\n" "${failed[*]}"
+  exit 1
+fi
 '
 
 # Task 15 — logger package/script, matching service/timer, and effective ACLs.
 run_remote_check Q15 12 'logger service and one-minute timer plus /var/tmp/fstab ACLs' "$NODE1" "$NODE1_ROOT_PASS" '
 set -u
-rpm -q logger >/dev/null 2>&1 || exit 1
-[[ -x /usr/local/bin/logger ]] || exit 1
-[[ -s /root/lookup_directory/ex200 ]] || exit 1
-grep -Fq "/var/tmp/ex200" /usr/local/bin/logger || exit 1
-grep -Fq "/root/lookup_directory/ex200" /usr/local/bin/logger || exit 1
+failed=()
 
-service_file=$(grep -RIlE "^[[:space:]]*ExecStart=.*(/usr/local/bin/logger|[[:space:]]logger)" /etc/systemd/system /usr/lib/systemd/system 2>/dev/null | grep '\.service$' | head -n 1)
-[[ -n "$service_file" ]] || exit 1
-service_unit=$(basename "$service_file")
-systemctl is-enabled --quiet "$service_unit" || exit 1
-# A Type=oneshot service normally returns to inactive after completing; the timer state is checked below.
+# (a) Logger package, script and required files.
+if (
+  rpm -q logger >/dev/null 2>&1 || exit 1
+  [[ -x /usr/local/bin/logger ]] || exit 1
+  [[ -s /root/lookup_directory/ex200 ]] || exit 1
+  grep -Fq "/var/tmp/ex200" /usr/local/bin/logger || exit 1
+  grep -Fq "/root/lookup_directory/ex200" /usr/local/bin/logger || exit 1
+); then :; else failed+=("Q15(a)"); fi
 
-matched_timer=""
-for timer_file in /etc/systemd/system/*.timer /usr/lib/systemd/system/*.timer; do
-  [[ -f "$timer_file" ]] || continue
-  timer_unit=$(basename "$timer_file")
-  timer_base=${timer_unit%.timer}
-  if [[ "$timer_base" == "${service_unit%.service}" ]] || grep -Eq "^[[:space:]]*Unit=[[:space:]]*${service_unit}[[:space:]]*$" "$timer_file"; then
-    if grep -Eiq "^[[:space:]]*OnUnitActiveSec=[[:space:]]*(60|60s|60sec|1min|1m)([[:space:]]|$)|^[[:space:]]*OnCalendar=.*(\\*:\\*:00|minutely)" "$timer_file"; then
-      matched_timer="$timer_unit"
-      break
+# (b) Matching enabled and active systemd service and one-minute timer.
+if (
+  service_file=$(grep -RIlE "^[[:space:]]*ExecStart=.*(/usr/local/bin/logger|[[:space:]]logger)" /etc/systemd/system /usr/lib/systemd/system 2>/dev/null | grep '\.service$' | head -n 1)
+  [[ -n "$service_file" ]] || exit 1
+  service_unit=$(basename "$service_file")
+  systemctl is-enabled --quiet "$service_unit" || exit 1
+  # A Type=oneshot service normally returns to inactive after completing; the timer state is checked below.
+
+  matched_timer=""
+  for timer_file in /etc/systemd/system/*.timer /usr/lib/systemd/system/*.timer; do
+    [[ -f "$timer_file" ]] || continue
+    timer_unit=$(basename "$timer_file")
+    timer_base=${timer_unit%.timer}
+    if [[ "$timer_base" == "${service_unit%.service}" ]] || grep -Eq "^[[:space:]]*Unit=[[:space:]]*${service_unit}[[:space:]]*$" "$timer_file"; then
+      if grep -Eiq "^[[:space:]]*OnUnitActiveSec=[[:space:]]*(60|60s|60sec|1min|1m)([[:space:]]|$)|^[[:space:]]*OnCalendar=.*(\\*:\\*:00|minutely)" "$timer_file"; then
+        matched_timer="$timer_unit"
+        break
+      fi
     fi
-  fi
-done
-[[ -n "$matched_timer" ]] || exit 1
-systemctl is-enabled --quiet "$matched_timer" || exit 1
-systemctl is-active --quiet "$matched_timer" || exit 1
+  done
+  [[ -n "$matched_timer" ]] || exit 1
+  systemctl is-enabled --quiet "$matched_timer" || exit 1
+  systemctl is-active --quiet "$matched_timer" || exit 1
+); then :; else failed+=("Q15(b)"); fi
 
-[[ -f /var/tmp/fstab ]] || exit 1
-[[ "$(stat -c %U:%G /var/tmp/fstab)" == root:root ]] || exit 1
-mode=$(stat -c %a /var/tmp/fstab) || exit 1
-(( (8#$mode & 0111) == 0 )) || exit 1
-command -v getfacl >/dev/null 2>&1 || exit 1
-acl=$(getfacl -cp /var/tmp/fstab 2>/dev/null) || exit 1
-printf "%s\n" "$acl" | grep -Fxq "user:natasha:rw-" || exit 1
-printf "%s\n" "$acl" | grep -Fxq "user:harry:---" || exit 1
-printf "%s\n" "$acl" | grep -Fxq "mask::rw-" || exit 1
-printf "%s\n" "$acl" | grep -Fxq "other::r--" || exit 1
+# (c) /var/tmp/fstab ownership, mode and effective ACLs.
+if (
+  [[ -f /var/tmp/fstab ]] || exit 1
+  [[ "$(stat -c %U:%G /var/tmp/fstab)" == root:root ]] || exit 1
+  mode=$(stat -c %a /var/tmp/fstab) || exit 1
+  (( (8#$mode & 0111) == 0 )) || exit 1
+  command -v getfacl >/dev/null 2>&1 || exit 1
+  acl=$(getfacl -cp /var/tmp/fstab 2>/dev/null) || exit 1
+  printf "%s\n" "$acl" | grep -Fxq "user:natasha:rw-" || exit 1
+  printf "%s\n" "$acl" | grep -Fxq "user:harry:---" || exit 1
+  printf "%s\n" "$acl" | grep -Fxq "mask::rw-" || exit 1
+  printf "%s\n" "$acl" | grep -Fxq "other::r--" || exit 1
+); then :; else failed+=("Q15(c)"); fi
+
+if (( ${#failed[@]} > 0 )); then
+  printf "Incorrect sub-question(s): %s\n" "${failed[*]}"
+  exit 1
+fi
 '
 
 printf '\n%s%sChecking node2 tasks%s\n' "$BLUE" "$BOLD" "$RESET"
@@ -404,19 +470,32 @@ if flatpak list --system --app --columns=application,name 2>/dev/null | grep -Ei
 if flatpak remotes --user --columns=name 2>/dev/null | grep -Fxq extra; then exit 1; fi
 if flatpak list --user --app --columns=application,name 2>/dev/null | grep -Eiq codium; then exit 1; fi
 # Ensure no other interactive local account has a separate user-scoped copy.
-getent passwd | awk -F: '\''$3 >= 1000 && $1 != "bammbamm" && $7 !~ /(nologin|false)$/ {print $1, $6}'\'' | while read -r other_user other_home; do
-  [[ -d "$other_home" ]] || continue
-  other_remotes=$(runuser -u "$other_user" -- env HOME="$other_home" XDG_DATA_HOME="$other_home/.local/share" flatpak remotes --user --columns=name 2>/dev/null || true)
-  printf "%s\n" "$other_remotes" | grep -Fxq extra && exit 1
-  other_apps=$(runuser -u "$other_user" -- env HOME="$other_home" XDG_DATA_HOME="$other_home/.local/share" flatpak list --user --app --columns=application,name 2>/dev/null || true)
-  printf "%s\n" "$other_apps" | grep -Eiq codium && exit 1
+getent passwd |
+while IFS=: read -r other_user password uid gid gecos other_home other_shell; do
+    [[ "$uid" =~ ^[0-9]+$ ]] || continue
+    (( uid >= 1000 )) || continue
+    [[ "$other_user" == "bammbamm" ]] && continue
+    [[ "$other_shell" == */nologin || "$other_shell" == */false ]] && continue
+    [[ -d "$other_home" ]] || continue
+
+    other_remotes=$(runuser -u "$other_user" -- env HOME="$other_home" XDG_DATA_HOME="$other_home/.local/share" flatpak remotes --user --columns=name 2>/dev/null || true)
+
+    if printf "%s\n" "$other_remotes" | grep -Fxq extra; then
+        exit 1
+    fi
+
+    other_apps=$(runuser -u "$other_user" -- env HOME="$other_home" XDG_DATA_HOME="$other_home/.local/share" flatpak list --user --app --columns=application,name 2>/dev/null || true)
+
+    if printf "%s\n" "$other_apps" | grep -Eiq codium; then
+        exit 1
+    fi
 done || exit 1
 '
 
 # Task 20 — active swap partition and matching persistent fstab entry.
 run_remote_check Q20 20 'Approximately 250 MB swap partition active and persistent' "$NODE2" "$NODE2_ROOT_PASS" '
 set -u
-active_dev=$(swapon --show --bytes --noheadings --raw --output=NAME,TYPE,SIZE 2>/dev/null | awk '\''$2 == "partition" && $3 >= 240000000 && $3 <= 270000000 {print $1; exit}'\'')
+active_dev=$(swapon --show=NAME,TYPE,SIZE --bytes --noheadings --raw 2>/dev/null | awk '\''$2 == "partition" && $3 >= 240000000 && $3 <= 270000000 {print $1; exit}'\'')
 [[ -n "$active_dev" ]] || exit 1
 active_real=$(readlink -f "$active_dev" 2>/dev/null || printf "%s" "$active_dev")
 active_uuid=$(blkid -s UUID -o value "$active_dev" 2>/dev/null || true)
@@ -440,8 +519,8 @@ vgs myvol >/dev/null 2>&1 || exit 1
 pe=$(vgs --noheadings --units b --nosuffix -o vg_extent_size myvol 2>/dev/null | awk '\''{print int($1+0)}'\'')
 [[ "$pe" == 8388608 ]] || exit 1
 lvs myvol/mydatabase >/dev/null 2>&1 || exit 1
-extents=$(lvs --noheadings -o lv_extent_count myvol/mydatabase 2>/dev/null | tr -d "[:space:]")
-[[ "$extents" == 50 ]] || exit 1
+lv_size=$(lvs --noheadings --units b --nosuffix -o lv_size myvol/mydatabase 2>/dev/null | awk '\''{print int($1+0)}'\'')
+[[ "$lv_size" == 419430400 ]] || exit 1
 dev=/dev/myvol/mydatabase
 [[ "$(blkid -o value -s TYPE "$dev" 2>/dev/null)" == vfat ]] || exit 1
 [[ "$(findmnt -n -T /database -o TARGET 2>/dev/null)" == /database ]] || exit 1
@@ -453,24 +532,47 @@ dev_real=$(readlink -f "$dev" 2>/dev/null || printf "%s" "$dev")
 [[ "$mounted_real" == "$dev_real" ]] || exit 1
 fstab_spec=$(awk '\''$1 !~ /^#/ && $2 == "/database" && $3 == "vfat" {print $1; exit}'\'' /etc/fstab)
 [[ -n "$fstab_spec" ]] || exit 1
-if [[ "$fstab_spec" == UUID=* ]]; then [[ "${fstab_spec#UUID=}" == "$mounted_uuid" ]] || exit 1; else [[ "$(readlink -f "$fstab_spec" 2>/dev/null || printf "%s" "$fstab_spec")" == "$dev_real" ]] || exit 1; fi
+if [[ "$fstab_spec" == UUID=* ]]; then
+    fstab_uuid=${fstab_spec#UUID=}
+    fstab_uuid=${fstab_uuid#\"}
+    fstab_uuid=${fstab_uuid%\"}
+    [[ "$fstab_uuid" == "$mounted_uuid" ]] || exit 1
+else
+    [[ "$(readlink -f "$fstab_spec" 2>/dev/null || printf "%s" "$fstab_spec")" == "$dev_real" ]] || exit 1
+fi
 '
 
-# Task 22 — exact extent count and required displayed size band; mount remains usable.
+
+# Task 22 — 38 extents, required size band, and mounted at /home.
 run_remote_check Q22 12 'myvg/home is 38 extents, 145-155 MB, and mounted at /home' "$NODE2" "$NODE2_ROOT_PASS" '
 set -u
+
 lvs myvg/home >/dev/null 2>&1 || exit 1
-extents=$(lvs --noheadings -o lv_extent_count myvg/home 2>/dev/null | tr -d "[:space:]")
+
+pe_size=$(vgs --noheadings --units b --nosuffix -o vg_extent_size myvg 2>/dev/null | awk '\''{print int($1+0)}'\'')
+lv_size=$(lvs --noheadings --units b --nosuffix -o lv_size myvg/home 2>/dev/null | awk '\''{print int($1+0)}'\'')
+
+[[ "$pe_size" -gt 0 ]] || exit 1
+[[ "$lv_size" -gt 0 ]] || exit 1
+
+extents=$((lv_size / pe_size))
+[[ $((lv_size % pe_size)) -eq 0 ]] || exit 1
 [[ "$extents" == 38 ]] || exit 1
-size=$(lvs --noheadings --units m --nosuffix -o lv_size myvg/home 2>/dev/null | awk '\''{print $1+0}'\'')
-awk -v size="$size" '\''BEGIN {exit !(size >= 145 && size <= 155)}'\'' || exit 1
+
+size=$((lv_size / 1048576))
+[[ "$size" -ge 145 && "$size" -le 155 ]] || exit 1
+
 [[ "$(findmnt -n -T /home -o TARGET 2>/dev/null)" == /home ]] || exit 1
+
 mounted_src=$(findmnt -n -T /home -o SOURCE 2>/dev/null)
 mounted_real=$(readlink -f "$mounted_src" 2>/dev/null || printf "%s" "$mounted_src")
 lv_real=$(readlink -f /dev/myvg/home 2>/dev/null || printf "%s" /dev/myvg/home)
+
 [[ "$mounted_real" == "$lv_real" ]] || exit 1
+
 df -P /home >/dev/null 2>&1 || exit 1
 '
+
 
 printf '\n%s%sSummary%s\n' "$BLUE" "$BOLD" "$RESET"
 printf '%-5s | %-6s | %-7s | %s\n' 'Task' 'Result' 'Marks' 'Description'
